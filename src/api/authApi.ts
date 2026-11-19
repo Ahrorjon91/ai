@@ -11,6 +11,10 @@ export const authApi = {
     return apiRequest<LoginResult>('login', { login, password });
   },
 
+  demoLogin: async (role: 'student' | 'admin'): Promise<ApiResponse<LoginResult>> => {
+    return apiRequest<LoginResult>('demoLogin', { role });
+  },
+
   getCurrentUser: async (email: string): Promise<ApiResponse<UserAccount>> => {
     return apiRequest<UserAccount>('getCurrentUser', { email }, 'GET');
   },

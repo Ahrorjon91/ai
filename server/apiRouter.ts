@@ -897,10 +897,38 @@ apiRouter.post(['/auth/login', '/login'], async (req, res) => {
       return res.status(400).json({ success: false, error: 'Введите логин и пароль' });
     }
 
-    const user = queryOne(
+    let user = queryOne(
       `SELECT * FROM users WHERE LOWER(email) = ? OR LOWER(id) = ? OR LOWER(role) = ? OR LOWER(email) LIKE ? || '@%' OR LOWER(name) = ? LIMIT 1`,
       [identifier, identifier, identifier, identifier, identifier]
     );
+
+    // Ensure Demo Student account works seamlessly if manually typed on a database where it was previously removed
+    if (!user && identifier === 'student@devopspro.tech' && (inputPass === '123456789' || inputPass === 'student')) {
+      const nowDate = new Date().toISOString().split('T')[0];
+      try {
+        run(
+          `INSERT OR IGNORE INTO users (id, name, email, password, role, student_group, status, unlocked_lessons_count, completed_lessons_count, completed_labs_count, passed_quiz_count, total_points, registered_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+          [
+            'USR-STU-01',
+            'Demo Student',
+            'student@devopspro.tech',
+            hashPassword('123456789'),
+            'student',
+            'Группа 1 (Август 2026)',
+            'Active',
+            6,
+            0,
+            0,
+            0,
+            0,
+            nowDate
+          ]
+        );
+        persistDb(true);
+        user = queryOne(`SELECT * FROM users WHERE LOWER(email) = 'student@devopspro.tech' LIMIT 1`);
+      } catch {}
+    }
 
     if (!user) {
       return res.status(401).json({ success: false, error: 'Пользователь с таким логином или email не найден' });
@@ -981,6 +1009,120 @@ apiRouter.post(['/auth/login', '/login'], async (req, res) => {
     });
   } catch (error: any) {
     return res.status(500).json({ success: false, error: error.message || 'Ошибка авторизации' });
+  }
+});
+
+// One-click Demo Login for SaaS Client Presentations (Demo Student & Demo Admin)
+apiRouter.post(['/auth/demo', '/auth/demo-login', '/demo-login'], async (req, res) => {
+  try {
+    const requestedRole = String(req.body?.role || 'student').trim().toLowerCase();
+    const isAdminDemo = requestedRole === 'admin';
+    const targetEmail = isAdminDemo ? 'admin@devopspro.tech' : 'student@devopspro.tech';
+
+    let user = queryOne(`SELECT * FROM users WHERE LOWER(email) = ? LIMIT 1`, [targetEmail]);
+
+    if (!user && isAdminDemo) {
+      // Fallback to any active admin account or create default admin
+      user = queryOne(`SELECT * FROM users WHERE role = 'admin' AND status = 'Active' LIMIT 1`);
+      if (!user) {
+        run(
+          `INSERT OR IGNORE INTO users (id, name, email, password, role, student_group, status, unlocked_lessons_count, completed_lessons_count, total_points, registered_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+          [
+            'ADM-2026-0001',
+            'Administrator',
+            'admin@devopspro.tech',
+            hashPassword('123456789'),
+            'admin',
+            'Группа 1 (Август 2026)',
+            'Active',
+            24,
+            24,
+            3500,
+            new Date().toISOString().split('T')[0]
+          ]
+        );
+        persistDb(true);
+        user = queryOne(`SELECT * FROM users WHERE LOWER(email) = 'admin@devopspro.tech' LIMIT 1`);
+      }
+    } else if (!user && !isAdminDemo) {
+      // Ensure Demo Student exists so client presentations never fail
+      run(
+        `INSERT OR IGNORE INTO users (id, name, email, password, role, student_group, status, unlocked_lessons_count, completed_lessons_count, completed_labs_count, passed_quiz_count, total_points, registered_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        [
+          'USR-STU-01',
+          'Demo Student',
+          'student@devopspro.tech',
+          hashPassword('123456789'),
+          'student',
+          'Группа 1 (Август 2026)',
+          'Active',
+          6,
+          0,
+          0,
+          0,
+          0,
+          new Date().toISOString().split('T')[0]
+        ]
+      );
+      persistDb(true);
+      user = queryOne(`SELECT * FROM users WHERE LOWER(email) = 'student@devopspro.tech' LIMIT 1`);
+    }
+
+    if (!user) {
+      return res.status(500).json({ success: false, error: 'Не удалось подготовить демо-аккаунт' });
+    }
+
+    // Ensure demo account is active for presentation
+    if (user.status !== 'Active') {
+      run(`UPDATE users SET status = 'Active' WHERE id = ?`, [user.id]);
+      user.status = 'Active';
+    }
+
+    const nowIso = new Date().toISOString();
+    try {
+      run(`UPDATE users SET last_active_at = ? WHERE id = ?`, [nowIso, user.id]);
+      user.last_active_at = nowIso;
+      persistDb(true);
+    } catch {}
+
+    const token = generateSessionToken(user);
+    const userProfile = {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      role: user.role,
+      group: user.student_group,
+      status: user.status,
+      unlockedLessonsCount: user.unlocked_lessons_count,
+      completedLessonsCount: user.completed_lessons_count,
+      completedLabsCount: user.completed_labs_count,
+      passedQuizCount: user.passed_quiz_count,
+      attendancePct: user.attendance_pct,
+      totalPoints: user.total_points,
+      registeredAt: user.registered_at,
+      avatarUrl: user.avatar_url,
+      phone: user.phone,
+      telegram: user.telegram,
+      bio: user.bio,
+      linkedStudentId: user.linked_student_id,
+      linkedStudentEmail: user.linked_student_email,
+      linkedStudentName: user.linked_student_name,
+      parentContact: user.parent_contact,
+      lastActiveAt: user.last_active_at,
+      timeSpentMinutes: user.time_spent_minutes
+    };
+
+    return res.json({
+      success: true,
+      user: userProfile,
+      token,
+      isDemo: true,
+      message: isAdminDemo ? 'Выполнен вход в Демо-режим Администратора' : 'Выполнен вход в Демо-режим Студента'
+    });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, error: error.message || 'Ошибка демо-входа' });
   }
 });
 

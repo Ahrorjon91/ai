@@ -10,7 +10,11 @@ import {
   UserPlus,
   CheckCircle2,
   Users,
-  GraduationCap
+  GraduationCap,
+  MonitorPlay,
+  Copy,
+  Check,
+  Loader2
 } from 'lucide-react';
 import { getStaticUserIdForEmail } from '../lib/userIdUtils';
 
@@ -35,8 +39,38 @@ export const LoginPage: React.FC = () => {
 
   // Status feedback
   const [loading, setLoading] = useState(false);
+  const [demoLoadingRole, setDemoLoadingRole] = useState<'student' | 'admin' | null>(null);
+  const [copiedRole, setCopiedRole] = useState<'student' | 'admin' | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+
+  const completeAuthSession = (res: any, fallbackIdentifier: string) => {
+    const rawUser = res?.user || res?.data?.user || res?.student;
+    const rawToken = res?.token || res?.data?.token;
+
+    if (!rawUser) {
+      throw new Error('Не удалось получить профиль пользователя от сервера');
+    }
+
+    if (rawToken) {
+      localStorage.setItem('devops_auth_token', rawToken);
+    }
+    localStorage.setItem(
+      'devops_auth_profile',
+      JSON.stringify({
+        ...rawUser,
+        token: rawToken,
+        sessionToken: rawToken,
+        isAuthenticated: true,
+      })
+    );
+
+    loginStudent({
+      ...rawUser,
+      token: rawToken,
+      loginUsername: rawUser.email?.split('@')[0] || fallbackIdentifier,
+    });
+  };
 
   // Handle Login Submit with Server Authentication & Cryptographic Session Token
   const handleLoginSubmit = async (e: React.FormEvent) => {
@@ -60,37 +94,59 @@ export const LoginPage: React.FC = () => {
         throw new Error(res?.error || 'Неверный логин или пароль');
       }
 
-      const rawUser = (res as any).user || (res as any).data?.user || (res as any).student;
-      const rawToken = (res as any).token || (res as any).data?.token;
-
-      if (!rawUser) {
-        throw new Error('Не удалось получить профиль пользователя от сервера');
-      }
-
-      if (rawToken) {
-        localStorage.setItem('devops_auth_token', rawToken);
-      }
-      localStorage.setItem(
-        'devops_auth_profile',
-        JSON.stringify({
-          ...rawUser,
-          token: rawToken,
-          sessionToken: rawToken,
-          isAuthenticated: true,
-        })
-      );
-
-      loginStudent({
-        ...rawUser,
-        token: rawToken,
-        loginUsername: rawUser.email?.split('@')[0] || inputClean,
-      });
-
+      completeAuthSession(res, inputClean);
       setLoading(false);
     } catch (err: any) {
       setErrorMessage(err.message || 'Ошибка входа');
       setLoading(false);
     }
+  };
+
+  // One-click Demo Login for SaaS Client Presentation (Demo Student / Demo Admin)
+  const handleDemoLogin = async (role: 'student' | 'admin') => {
+    if (loading || demoLoadingRole) return;
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    setDemoLoadingRole(role);
+
+    const demoEmail = role === 'admin' ? 'admin@devopspro.tech' : 'student@devopspro.tech';
+    try {
+      let res = await authApi.demoLogin(role);
+      if (!res || !res.success) {
+        res = await authApi.login(demoEmail, '123456789');
+      }
+      if (!res || !res.success) {
+        throw new Error(res?.error || 'Не удалось выполнить демо-вход');
+      }
+      completeAuthSession(res, demoEmail);
+    } catch (err: any) {
+      setErrorMessage(err.message || 'Ошибка при запуске демо-доступа');
+    } finally {
+      setDemoLoadingRole(null);
+    }
+  };
+
+  const handleFillDemoCredentials = (role: 'student' | 'admin') => {
+    const email = role === 'admin' ? 'admin@devopspro.tech' : 'student@devopspro.tech';
+    setAuthMode('login');
+    setUsername(email);
+    setPassword('123456789');
+    setErrorMessage(null);
+    setSuccessMessage(
+      role === 'admin'
+        ? 'Данные Демо Админа подставлены в форму. Нажмите «Войти в Кабинет».'
+        : 'Данные Демо Студента подставлены в форму. Нажмите «Войти в Кабинет».'
+    );
+  };
+
+  const handleCopyDemoCredentials = (role: 'student' | 'admin') => {
+    const email = role === 'admin' ? 'admin@devopspro.tech' : 'student@devopspro.tech';
+    const text = `Email: ${email}\nPassword: 123456789`;
+    try {
+      navigator.clipboard?.writeText(text);
+    } catch {}
+    setCopiedRole(role);
+    setTimeout(() => setCopiedRole((prev) => (prev === role ? null : prev)), 2000);
   };
 
   // Handle Registration Submit
@@ -176,7 +232,7 @@ export const LoginPage: React.FC = () => {
       <div className="absolute bottom-10 right-10 w-96 h-96 bg-indigo-600/10 rounded-full blur-[100px] pointer-events-none" />
 
       {/* Main Container */}
-      <div className="w-full max-w-md space-y-5 relative z-10 my-8">
+      <div className="w-full max-w-lg space-y-5 relative z-10 my-8">
         {/* Branding Logo */}
         <div className="text-center space-y-2.5">
           <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-gradient-to-br from-cyan-500 to-indigo-600 text-white shadow-xl shadow-cyan-500/20 mb-1 border border-white/10">
@@ -429,6 +485,173 @@ export const LoginPage: React.FC = () => {
               </button>
             </form>
           )}
+        </div>
+
+        {/* SaaS Platform Demo Access Section for Client Presentations */}
+        <div className="bg-[#14141B] border border-white/10 rounded-3xl p-5 md:p-6 shadow-2xl space-y-4">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-400 shrink-0">
+                <MonitorPlay className="w-4.5 h-4.5" />
+              </div>
+              <div>
+                <h2 className="text-sm font-bold text-white leading-tight">
+                  Демо-доступ к платформе (SaaS Demo)
+                </h2>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  Мгновенный вход для презентации клиентам и проверки всего функционала
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {/* Demo Student Card */}
+            <div className="rounded-2xl bg-[#0D0D12] border border-cyan-500/20 hover:border-cyan-500/40 transition-colors p-4 flex flex-col justify-between gap-3.5">
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <div className="w-8 h-8 rounded-xl bg-cyan-500/15 border border-cyan-500/25 flex items-center justify-center text-cyan-400 shrink-0">
+                      <GraduationCap className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <div className="text-xs font-bold text-white leading-tight">Демо Студент</div>
+                      <div className="text-[10px] font-medium text-cyan-400">Demo Student</div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleCopyDemoCredentials('student')}
+                    title="Скопировать логин и пароль"
+                    className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white transition-colors cursor-pointer"
+                  >
+                    {copiedRole === 'student' ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-400" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                </div>
+
+                <p className="text-[11px] text-slate-400 leading-relaxed">
+                  Интерактивные уроки, лабораторные работы, тесты, сдача ДЗ, рейтинг и сертификаты.
+                </p>
+
+                <div className="p-2.5 rounded-xl bg-[#14141B] border border-white/5 space-y-1 font-mono text-[10px]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-slate-500">Login:</span>
+                    <span className="text-slate-200 truncate">student@devopspro.tech</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-slate-500">Pass:</span>
+                    <span className="text-slate-200">123456789</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <button
+                  type="button"
+                  disabled={loading || demoLoadingRole !== null}
+                  onClick={() => handleDemoLogin('student')}
+                  className="w-full py-2.5 px-3 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-all shadow-md shadow-cyan-600/20 disabled:opacity-50 cursor-pointer"
+                >
+                  {demoLoadingRole === 'student' ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Вход...</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>Войти как Студент</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  disabled={loading || demoLoadingRole !== null}
+                  onClick={() => handleFillDemoCredentials('student')}
+                  className="w-full py-1.5 px-3 rounded-lg text-[11px] font-medium text-slate-400 hover:text-cyan-300 hover:bg-white/5 transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  Подставить в форму
+                </button>
+              </div>
+            </div>
+
+            {/* Demo Admin Card */}
+            <div className="rounded-2xl bg-[#0D0D12] border border-indigo-500/20 hover:border-indigo-500/40 transition-colors p-4 flex flex-col justify-between gap-3.5">
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <div className="w-8 h-8 rounded-xl bg-indigo-500/15 border border-indigo-500/25 flex items-center justify-center text-indigo-400 shrink-0">
+                      <ShieldCheck className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <div className="text-xs font-bold text-white leading-tight">Демо Админ</div>
+                      <div className="text-[10px] font-medium text-indigo-400">Demo Admin</div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleCopyDemoCredentials('admin')}
+                    title="Скопировать логин и пароль"
+                    className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white transition-colors cursor-pointer"
+                  >
+                    {copiedRole === 'admin' ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-400" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                </div>
+
+                <p className="text-[11px] text-slate-400 leading-relaxed">
+                  Управление студентами, проверка ДЗ/лаб, аналитика, сертификаты, SQLite-бэкапы и настройки.
+                </p>
+
+                <div className="p-2.5 rounded-xl bg-[#14141B] border border-white/5 space-y-1 font-mono text-[10px]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-slate-500">Login:</span>
+                    <span className="text-slate-200 truncate">admin@devopspro.tech</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-slate-500">Pass:</span>
+                    <span className="text-slate-200">123456789</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <button
+                  type="button"
+                  disabled={loading || demoLoadingRole !== null}
+                  onClick={() => handleDemoLogin('admin')}
+                  className="w-full py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-all shadow-md shadow-indigo-600/20 disabled:opacity-50 cursor-pointer"
+                >
+                  {demoLoadingRole === 'admin' ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Вход...</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>Войти как Админ</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  disabled={loading || demoLoadingRole !== null}
+                  onClick={() => handleFillDemoCredentials('admin')}
+                  className="w-full py-1.5 px-3 rounded-lg text-[11px] font-medium text-slate-400 hover:text-indigo-300 hover:bg-white/5 transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  Подставить в форму
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
 
         {/* Footer */}

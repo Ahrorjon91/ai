@@ -181,6 +181,7 @@ function removeFromPendingQueue(itemTimestamp: string) {
 // Map action names to specific REST subpaths (joined dynamically with getApiBasePath())
 const ACTION_ENDPOINT_MAP: Record<string, { path: string; method?: 'GET' | 'POST' }> = {
   login: { path: '/auth/login', method: 'POST' },
+  demoLogin: { path: '/auth/demo', method: 'POST' },
   getCurrentUser: { path: '/auth/current', method: 'GET' },
   logout: { path: '/auth/logout', method: 'POST' },
   adminGetStudents: { path: '/students', method: 'GET' },
