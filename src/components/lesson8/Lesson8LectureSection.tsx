@@ -467,7 +467,9 @@ sudo certbot --apache -d teslax.yourdomain.com -d www.teslax.yourdomain.com`;
                   title="Демонстрация живого онлайн-проекта Tesla (https://devopsprotech.github.io/Tesla/)"
                   className="w-full h-[540px] sm:h-[620px] border-0 bg-slate-950"
                   loading="lazy"
-                  sandbox="allow-scripts allow-same-origin allow-popups allow-forms"
+                  referrerPolicy="no-referrer-when-downgrade"
+                  allow="autoplay; fullscreen; picture-in-picture"
+                  sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-forms allow-presentation"
                 />
               </div>
             </div>
